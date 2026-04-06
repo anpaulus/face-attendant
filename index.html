@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Face Attendance System</title>
+
+<!-- face-api.js -->
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap');
+
+  :root {
+    --bg:        #080c14;
+    --surface:   #0e1422;
+    --card:      #131929;
+    --border:    #1e2d4a;
+    --accent:    #3b82f6;
+    --accent2:   #06d6a0;
+    --warn:      #f59e0b;
+    --danger:    #ef4444;
+    --text:      #e2e8f0;
+    --muted:     #64748b;
+    --radius:    12px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(59,130,246,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(8,12,20,.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800; font-size: 1.1rem;
+    color: var(--text);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .header-time {
+    font-size: .75rem; color: var(--muted); letter-spacing: .05em;
+  }
+
+  /* ── Nav Tabs ── */
+  nav {
+    position: sticky; top: 65px; z-index: 99;
+    background: rgba(8,12,20,.9);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 0; padding: 0 24px;
+  }
+  .tab {
+    padding: 14px 20px;
+    font-family: 'Syne', sans-serif;
+    font-size: .8rem; font-weight: 600;
+    letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted);
+    cursor: pointer; border: none; background: none;
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+    white-space: nowrap;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  /* ── Main Layout ── */
+  main { position: relative; z-index: 1; padding: 28px 24px; max-width: 1100px; margin: 0 auto; }
+
+  .page { display: none; }
+  .page.active { display: block; animation: fadeUp .3s ease; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Stats Row ── */
+  .stats-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px; margin-bottom: 28px;
+  }
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    position: relative; overflow: hidden;
+  }
+  .stat-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  }
+  .stat-card.blue::before  { background: var(--accent); }
+  .stat-card.green::before { background: var(--accent2); }
+  .stat-card.warn::before  { background: var(--warn); }
+  .stat-card.red::before   { background: var(--danger); }
+  .stat-label { font-size: .65rem; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; margin-bottom: 8px; }
+  .stat-value { font-family: 'Syne', sans-serif; font-size: 2rem; font-weight: 800; }
+  .stat-card.blue  .stat-value { color: var(--accent); }
+  .stat-card.green .stat-value { color: var(--accent2); }
+  .stat-card.warn  .stat-value { color: var(--warn); }
+  .stat-card.red   .stat-value { color: var(--danger); }
+
+  /* ── Camera Section ── */
+  .cam-wrapper {
+    display: grid; grid-template-columns: 1fr 340px; gap: 20px;
+    align-items: start;
+  }
+  @media(max-width: 768px) { .cam-wrapper { grid-template-columns: 1fr; } }
+
+  .cam-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden; position: relative;
+    aspect-ratio: 4/3;
+  }
+  .cam-box video, .cam-box canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%; object-fit: cover;
+  }
+  .cam-box canvas { pointer-events: none; }
+
+  .cam-overlay-msg {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: linear-gradient(transparent, rgba(0,0,0,.8));
+    padding: 24px 16px 16px;
+    font-size: .75rem; color: var(--muted); text-align: center;
+  }
+
+  .scan-ring {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 180px; height: 180px;
+    border: 2px solid rgba(59,130,246,.3);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: pulse-ring 2s ease-in-out infinite;
+  }
+  .scan-ring::after {
+    content: '';
+    position: absolute; inset: 10px;
+    border: 1px solid rgba(59,130,246,.15);
+    border-radius: 50%;
+  }
+  @keyframes pulse-ring {
+    0%, 100% { border-color: rgba(59,130,246,.3); transform: translate(-50%,-50%) scale(1); }
+    50%       { border-color: rgba(59,130,246,.6); transform: translate(-50%,-50%) scale(1.05); }
+  }
+
+  /* ── Log Panel ── */
+  .log-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .log-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Syne', sans-serif;
+    font-size: .8rem; font-weight: 700;
+    color: var(--text); letter-spacing: .05em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .live-dot {
+    width: 8px; height: 8px;
+    background: var(--accent2); border-radius: 50%;
+    animation: blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.2} }
+
+  .log-list { max-height: 380px; overflow-y: auto; }
+  .log-item {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 3px;
+    animation: slideIn .3s ease;
+  }
+  @keyframes slideIn { from { opacity:0; transform:translateX(10px); } to { opacity:1; transform:translateX(0); } }
+  .log-name { font-family: 'Syne', sans-serif; font-size: .85rem; font-weight: 600; }
+  .log-meta { font-size: .7rem; color: var(--muted); display: flex; gap: 10px; }
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 2px 8px; border-radius: 100px;
+    font-size: .65rem; font-weight: 600; letter-spacing: .05em;
+  }
+  .badge-green  { background: rgba(6,214,160,.15); color: var(--accent2); }
+  .badge-blue   { background: rgba(59,130,246,.15); color: var(--accent); }
+  .badge-warn   { background: rgba(245,158,11,.15); color: var(--warn); }
+  .badge-red    { background: rgba(239,68,68,.15);  color: var(--danger); }
+  .badge-gray   { background: rgba(100,116,139,.15); color: var(--muted); }
+
+  /* ── Camera Controls ── */
+  .cam-controls {
+    display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px;
+  }
+  .btn {
+    padding: 10px 20px;
+    border-radius: 8px; border: none;
+    font-family: 'Syne', sans-serif;
+    font-size: .8rem; font-weight: 700;
+    letter-spacing: .05em; cursor: pointer;
+    transition: all .2s; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-primary  { background: var(--accent); color: #fff; }
+  .btn-primary:hover  { background: #2563eb; transform: translateY(-1px); }
+  .btn-success  { background: var(--accent2); color: #062927; }
+  .btn-success:hover  { filter: brightness(1.1); transform: translateY(-1px); }
+  .btn-outline  { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .btn-outline:hover  { border-color: var(--accent); color: var(--accent); }
+  .btn-danger   { background: var(--danger); color: #fff; }
+  .btn-danger:hover   { background: #dc2626; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none !important; }
+
+  /* ── Register Page ── */
+  .reg-wrapper {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+  }
+  @media(max-width: 768px) { .reg-wrapper { grid-template-columns: 1fr; } }
+
+  .form-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 24px;
+  }
+  .section-title {
+    font-family: 'Syne', sans-serif; font-size: 1rem; font-weight: 700;
+    margin-bottom: 20px; color: var(--text);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-title .icon {
+    width: 28px; height: 28px;
+    background: rgba(59,130,246,.15); color: var(--accent);
+    border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+
+  label { display: block; font-size: .72rem; color: var(--muted); margin-bottom: 6px; letter-spacing: .05em; }
+  input, select {
+    width: 100%;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px;
+    padding: 10px 14px; font-family: 'DM Mono', monospace; font-size: .85rem;
+    margin-bottom: 16px; outline: none;
+    transition: border-color .2s;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  select option { background: var(--surface); }
+
+  .capture-preview {
+    width: 100%; aspect-ratio: 4/3;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; position: relative;
+    margin-bottom: 16px;
+  }
+  .capture-preview video, .capture-preview canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  }
+  #captureCanvas { display: none; }
+
+  .captured-faces {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+  }
+  .face-thumb {
+    width: 60px; height: 60px; border-radius: 8px;
+    border: 2px solid var(--accent2); overflow: hidden; position: relative;
+  }
+  .face-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .face-thumb .remove-face {
+    position: absolute; top: -4px; right: -4px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--danger); color: #fff;
+    font-size: 10px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; font-weight: 700;
+  }
+
+  /* ── Members List ── */
+  .emp-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;
+  }
+  .emp-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px; text-align: center;
+    transition: border-color .2s, transform .2s;
+  }
+  .emp-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .emp-avatar {
+    width: 64px; height: 64px; border-radius: 50%;
+    margin: 0 auto 12px;
+    border: 2px solid var(--accent);
+    overflow: hidden; background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+  }
+  .emp-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .emp-name { font-family: 'Syne', sans-serif; font-size: .9rem; font-weight: 700; margin-bottom: 4px; }
+  .emp-dept { font-size: .7rem; color: var(--muted); margin-bottom: 12px; }
+  .emp-actions { display: flex; gap: 8px; justify-content: center; }
+
+  /* ── Records Table ── */
+  .table-wrap {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .table-toolbar {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  }
+  .table-toolbar input[type="date"] { margin-bottom: 0; width: auto; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    padding: 12px 16px; text-align: left;
+    font-size: .65rem; letter-spacing: .1em;
+    color: var(--muted); text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    font-weight: 500;
+  }
+  td {
+    padding: 12px 16px;
+    font-size: .8rem; border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(59,130,246,.04); }
+
+  /* ── Toast ── */
+  #toast-container {
+    position: fixed; top: 80px; right: 20px; z-index: 9999;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast {
+    padding: 14px 18px; border-radius: 10px;
+    font-size: .8rem; max-width: 300px;
+    display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+    animation: toastIn .3s ease;
+    border-left: 3px solid;
+  }
+  .toast.success { background: #0a1f17; border-color: var(--accent2); color: var(--accent2); }
+  .toast.error   { background: #1f0a0a; border-color: var(--danger);  color: var(--danger); }
+  .toast.info    { background: #0a1020; border-color: var(--accent);  color: var(--accent); }
+  @keyframes toastIn { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
+
+  /* ── Loading ── */
+  .loading-overlay {
+    position: absolute; inset: 0; z-index: 10;
+    background: rgba(8,12,20,.9);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    border-radius: var(--radius);
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-size: .75rem; color: var(--muted); }
+
+  .empty-state {
+    text-align: center; padding: 60px 20px; color: var(--muted);
+  }
+  .empty-state .icon { font-size: 3rem; margin-bottom: 12px; opacity: .4; }
+  .empty-state p { font-size: .85rem; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<!-- Toast -->
+<div id="toast-container"></div>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">👁</div>
+    FaceAttend
+  </div>
+  <div class="header-time" id="clock"></div>
+</header>
+
+<!-- Nav -->
+<nav>
+  <button class="tab active" onclick="switchTab('scan')">📷 Scan</button>
+  <button class="tab" onclick="switchTab('register')">➕ Register</button>
+  <button class="tab" onclick="switchTab('records')">📋 Records</button>
+  <button class="tab" onclick="switchTab('members')">👥 Members</button>
+</nav>
+
+<main>
+
+  <!-- ══ SCAN PAGE ══════════════════════════════════════════ -->
+  <div class="page active" id="page-scan">
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card blue">
+        <div class="stat-label">Registered</div>
+        <div class="stat-value" id="stat-total">—</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Present Today</div>
+        <div class="stat-value" id="stat-present">—</div>
+      </div>
+      <div class="stat-card warn">
+        <div class="stat-label">Late</div>
+        <div class="stat-value" id="stat-late">—</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Absent</div>
+        <div class="stat-value" id="stat-absent">—</div>
+      </div>
+    </div>
+
+    <div class="cam-wrapper">
+      <!-- Camera -->
+      <div>
+        <div class="cam-box" id="scan-box">
+          <video id="scanVideo" autoplay muted playsinline></video>
+          <canvas id="scanCanvas"></canvas>
+          <div class="scan-ring" id="scanRing"></div>
+          <div class="cam-overlay-msg" id="scanMsg">Loading face recognition models…</div>
+          <div class="loading-overlay" id="scanLoading">
+            <div class="spinner"></div>
+            <div class="loading-text">Loading AI models…</div>
+          </div>
+        </div>
+        <div class="cam-controls">
+          <button class="btn btn-primary" id="startScanBtn" onclick="startScanning()">▶ Start Camera</button>
+          <button class="btn btn-outline" onclick="stopScanning()" id="stopScanBtn" disabled>⏹ Stop</button>
+        </div>
+      </div>
+
+      <!-- Log -->
+      <div class="log-panel">
+        <div class="log-header">
+          <div class="live-dot"></div>
+          Attendance Log
+        </div>
+        <div class="log-list" id="scanLog">
+          <div class="empty-state">
+            <div class="icon">📋</div>
+            <p>No records yet.<br>Start scanning to detect faces.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ REGISTER PAGE ══════════════════════════════════════ -->
+  <div class="page" id="page-register">
+    <div class="reg-wrapper">
+      <!-- Form -->
+      <div class="form-card">
+        <div class="section-title">
+          <div class="icon">➕</div>
+          Register New Member
+        </div>
+
+        <label>FULL NAME</label>
+        <input type="text" id="regName" placeholder="e.g. John Doe"/>
+
+        <label>COOL</label>
+        <select id="regDept">
+          <option value="CCC">CCC</option>
+          <option value="KSB">KSB</option>
+          <option value="MGR">Mega</option>
+          <option value="BCA">BCA</option>
+          <option value="BCM">BCM</option>
+          <option value="TEE">Teens</option>
+          <option value="OTH">Others</option>
+        </select>
+
+        <label>CAPTURE FACE (min. 3 shots)</label>
+        <div class="capture-preview">
+          <video id="regVideo" autoplay muted playsinline></video>
+          <canvas id="regCanvas"></canvas>
+          <div class="loading-overlay" id="regLoading">
+            <div class="spinner"></div>
+            <div class="loading-text">Loading AI models…</div>
+          </div>
+        </div>
+
+        <div id="capturedFaces" class="captured-faces"></div>
+
+        <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+          <button class="btn btn-outline" id="startRegBtn" onclick="startRegCamera()">📷 Open Camera</button>
+          <button class="btn btn-success" id="captureBtn" onclick="captureFrame()" disabled>✦ Capture Face</button>
+        </div>
+
+        <button class="btn btn-primary" style="width:100%" onclick="registerMember()" id="regSubmitBtn" disabled>
+          ✔ Register Member
+        </button>
+        <canvas id="captureCanvas" style="display:none;"></canvas>
+      </div>
+
+      <!-- Instructions -->
+      <div class="form-card">
+        <div class="section-title">
+          <div class="icon">ℹ</div>
+          How It Works
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;gap:12px;align-items:flex-start;">
+            <div style="width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:800;font-size:.8rem;flex-shrink:0;">1</div>
+            <div>
+              <div style="font-family:'Syne',sans-serif;font-size:.85rem;font-weight:600;margin-bottom:4px;">Enter Details</div>
+              <div style="font-size:.75rem;color:var(--muted);">Fill in the new member's name and address.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;">
+            <div style="width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:800;font-size:.8rem;flex-shrink:0;">2</div>
+            <div>
+              <div style="font-family:'Syne',sans-serif;font-size:.85rem;font-weight:600;margin-bottom:4px;">Capture Faces</div>
+              <div style="font-size:.75rem;color:var(--muted);">Click "Capture Face" at least 3 times from different angles for better accuracy.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;">
+            <div style="width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:800;font-size:.8rem;flex-shrink:0;">3</div>
+            <div>
+              <div style="font-family:'Syne',sans-serif;font-size:.85rem;font-weight:600;margin-bottom:4px;">Register</div>
+              <div style="font-size:.75rem;color:var(--muted);">Click "Register Member". Face data is saved securely in your Google Sheet.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:flex-start;">
+            <div style="width:28px;height:28px;border-radius:50%;background:var(--accent2);color:#062927;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:800;font-size:.8rem;flex-shrink:0;">4</div>
+            <div>
+              <div style="font-family:'Syne',sans-serif;font-size:.85rem;font-weight:600;margin-bottom:4px;">Auto-Detect</div>
+              <div style="font-size:.75rem;color:var(--muted);">Go to Scan tab. The system will automatically recognize and log attendance.</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:24px;padding:16px;background:var(--surface);border-radius:8px;border:1px solid var(--border);">
+          <div style="font-size:.72rem;color:var(--muted);line-height:1.6;">
+            <strong style="color:var(--warn);">⚠ Tips for Better Recognition:</strong><br>
+            • Ensure good lighting on your face<br>
+            • Capture front, left, and right angles<br>
+            • Remove glasses if possible for first capture<br>
+            • Detection threshold: 60% confidence
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ RECORDS PAGE ══════════════════════════════════════ -->
+  <div class="page" id="page-records">
+    <div class="table-wrap">
+      <div class="table-toolbar">
+        <div style="font-family:'Syne',sans-serif;font-size:.9rem;font-weight:700;">Attendance Records</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <input type="date" id="filterDate" onchange="loadRecords()" style="margin:0;padding:8px 12px;"/>
+          <button class="btn btn-outline" onclick="loadRecords()">🔄 Refresh</button>
+          <button class="btn btn-outline" onclick="openSheet()">📊 Open Sheet</button>
+        </div>
+      </div>
+      <div id="recordsTable">
+        <div class="empty-state" style="padding:60px 20px;">
+          <div class="spinner" style="margin:0 auto 16px;"></div>
+          <p>Loading records…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ MEMBERS PAGE ════════════════════════════════════ -->
+  <div class="page" id="page-Members">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+      <div style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:700;">Registered Members</div>
+      <button class="btn btn-outline" onclick="loadmembers()">🔄 Refresh</button>
+    </div>
+    <div class="emp-grid" id="empGrid">
+      <div class="stat-card" style="grid-column:1/-1;">
+        <div class="empty-state">
+          <div class="spinner" style="margin:0 auto 16px;"></div>
+          <p>Loading Members…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════════════
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model';
+const MATCH_THRESHOLD = 0.5;
+const DETECTION_INTERVAL = 800; // ms between detections
+const COOLDOWN_MS = 10000;      // 10s cooldown per person
+
+// ═══════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════
+let modelsLoaded = false;
+let scanStream = null;
+let regStream  = null;
+let scanLoop   = null;
+let labeledDescriptors = [];
+let recentMatches = {}; // MemberId → timestamp
+let capturedDescriptors = [];
+let capturedPhotos = [];
+let members = [];
+let currentTab = 'scan';
+
+// ═══════════════════════════════════════════════════════════
+//  CLOCK
+// ═══════════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}) +
+    ' · ' + now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════════════════
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const tabs = ['scan','register','records','members'];
+    t.classList.toggle('active', tabs[i] === tab);
+  });
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + tab).classList.add('active');
+
+  if (tab === 'records')   loadRecords();
+  if (tab === 'members') loadMembers();
+  if (tab === 'scan')      loadStats();
+
+  // Stop register cam if leaving
+  if (tab !== 'register' && regStream) {
+    regStream.getTracks().forEach(t => t.stop());
+    regStream = null;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MODELS
+// ═══════════════════════════════════════════════════════════
+async function loadModels() {
+  if (modelsLoaded) return;
+  try {
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+    ]);
+    modelsLoaded = true;
+    document.getElementById('scanLoading').style.display = 'none';
+    document.getElementById('regLoading').style.display  = 'none';
+    document.getElementById('scanMsg').textContent = 'Point camera at face to detect…';
+    showToast('AI models ready', 'success');
+  } catch(e) {
+    showToast('Failed to load models: ' + e.message, 'error');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  GAS CALLS
+// ═══════════════════════════════════════════════════════════
+function gasCall(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(reject)
+      [fn](...args);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  STATS
+// ═══════════════════════════════════════════════════════════
+async function loadStats() {
+  try {
+    const res = await gasCall('getTodaySummary');
+    if (res.success) {
+      document.getElementById('stat-total').textContent   = res.total;
+      document.getElementById('stat-present').textContent = res.present;
+      document.getElementById('stat-late').textContent    = res.late;
+      document.getElementById('stat-absent').textContent  = res.absent;
+    }
+  } catch(e) {}
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SCAN PAGE
+// ═══════════════════════════════════════════════════════════
+async function startScanning() {
+  try {
+    document.getElementById('startScanBtn').disabled = true;
+    document.getElementById('stopScanBtn').disabled  = false;
+
+    // Load models first
+    if (!modelsLoaded) await loadModels();
+
+    // Get camera
+    scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode:'user', width:640, height:480}});
+    const video = document.getElementById('scanVideo');
+    video.srcObject = scanStream;
+    await video.play();
+
+    // Load Member descriptors
+    await refreshLabeledDescriptors();
+
+    // Start detection loop
+    const canvas = document.getElementById('scanCanvas');
+    const displaySize = { width: video.videoWidth || 640, height: video.videoHeight || 480 };
+    faceapi.matchDimensions(canvas, displaySize);
+
+    scanLoop = setInterval(async () => {
+      if (!video.readyState >= 2) return;
+      const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks().withFaceDescriptors();
+      const resized = faceapi.resizeResults(detections, displaySize);
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawDetections(ctx, resized);
+      matchFaces(resized);
+    }, DETECTION_INTERVAL);
+
+    document.getElementById('scanMsg').textContent = 'Scanning for faces…';
+    document.getElementById('scanRing').style.display = 'block';
+  } catch(e) {
+    showToast('Camera error: ' + e.message, 'error');
+    document.getElementById('startScanBtn').disabled = false;
+    document.getElementById('stopScanBtn').disabled  = true;
+  }
+}
+
+function stopScanning() {
+  if (scanLoop)   { clearInterval(scanLoop); scanLoop = null; }
+  if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+  const ctx = document.getElementById('scanCanvas').getContext('2d');
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  document.getElementById('startScanBtn').disabled = false;
+  document.getElementById('stopScanBtn').disabled  = true;
+  document.getElementById('scanMsg').textContent   = 'Camera stopped.';
+  document.getElementById('scanRing').style.display = 'none';
+}
+
+function drawDetections(ctx, detections) {
+  detections.forEach(det => {
+    const box = det.detection.box;
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+    // Corner accents
+    const cs = 14;
+    ctx.strokeStyle = '#06d6a0';
+    ctx.lineWidth = 3;
+    [[box.x, box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]].forEach(([cx,cy]) => {
+      const sx = cx === box.x ? 1 : -1, sy = cy === box.y ? 1 : -1;
+      ctx.beginPath(); ctx.moveTo(cx, cy + sy*cs); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx*cs, cy); ctx.stroke();
+    });
+  });
+}
+
+async function refreshLabeledDescriptors() {
+  try {
+    const res = await gasCall('getMembers');
+    if (!res.success) return;
+    members = res.members;
+    labeledDescriptors = res.members.map(emp => {
+      const arr = JSON.parse(emp.descriptor);
+      const desc = arr.map(a => new Float32Array(a));
+      return new faceapi.LabeledFaceDescriptors(emp.id + '|' + emp.name, desc);
+    }).filter(l => l.descriptors.length > 0);
+  } catch(e) { console.error(e); }
+}
+
+async function matchFaces(detections) {
+  if (!labeledDescriptors.length || !detections.length) return;
+  const matcher = new faceapi.FaceMatcher(labeledDescriptors, MATCH_THRESHOLD);
+  const now = Date.now();
+
+  for (const det of detections) {
+    const match = matcher.findBestMatch(det.descriptor);
+    if (match.label === 'unknown') continue;
+
+    const [empId, empName] = match.label.split('|');
+    if (recentMatches[empId] && (now - recentMatches[empId]) < COOLDOWN_MS) continue;
+    recentMatches[empId] = now;
+
+    const emp = members.find(e => e.id === empId) || {department: ''};
+    const res = await gasCall('recordAttendance', {
+      memberId: empId, name: empName, department: emp.department
+    });
+
+    if (res.success) {
+      addLogEntry(empName, res.action, res.time, res.status, emp.photo);
+      loadStats();
+      showToast(`${empName} — ${res.action === 'checkin' ? 'Checked In' : res.action === 'checkout' ? 'Checked Out' : 'Already recorded'}`, 'success');
+    }
+  }
+}
+
+function addLogEntry(name, action, time, status, photo) {
+  const log = document.getElementById('scanLog');
+  const empty = log.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const actionLabel = action === 'checkin' ? 'Check In' : action === 'checkout' ? 'Check Out' : 'Already Recorded';
+  const badgeClass  = action === 'checkin' ? 'badge-green' : action === 'checkout' ? 'badge-blue' : 'badge-gray';
+  const statusClass = status === 'On Time' ? 'badge-green' : status === 'Late' ? 'badge-warn' : 'badge-gray';
+
+  const div = document.createElement('div');
+  div.className = 'log-item';
+  div.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div style="width:36px;height:36px;border-radius:50%;overflow:hidden;background:var(--surface);flex-shrink:0;border:1px solid var(--border);">
+        ${photo ? `<img src="${photo}" style="width:100%;height:100%;object-fit:cover;">` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:16px;">👤</div>`}
+      </div>
+      <div>
+        <div class="log-name">${name}</div>
+        <div class="log-meta">
+          <span>${time || new Date().toLocaleTimeString()}</span>
+          <span class="badge ${badgeClass}">${actionLabel}</span>
+          ${status ? `<span class="badge ${statusClass}">${status}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+  log.insertBefore(div, log.firstChild);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  REGISTER PAGE
+// ═══════════════════════════════════════════════════════════
+async function startRegCamera() {
+  try {
+    if (!modelsLoaded) {
+      document.getElementById('regLoading').style.display = 'flex';
+      await loadModels();
+      document.getElementById('regLoading').style.display = 'none';
+    }
+    regStream = await navigator.mediaDevices.getUserMedia({video: {facingMode:'user',width:640,height:480}});
+    const v = document.getElementById('regVideo');
+    v.srcObject = regStream;
+    await v.play();
+    document.getElementById('captureBtn').disabled = false;
+    document.getElementById('startRegBtn').textContent = '🔄 Reset Camera';
+    showToast('Camera ready — capture at least 3 face angles', 'info');
+  } catch(e) {
+    showToast('Camera error: ' + e.message, 'error');
+  }
+}
+
+async function captureFrame() {
+  const v = document.getElementById('regVideo');
+  if (!v.srcObject) { showToast('Open camera first', 'error'); return; }
+
+  const canvas = document.getElementById('captureCanvas');
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  canvas.getContext('2d').drawImage(v, 0, 0);
+
+  try {
+    const detections = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions())
+      .withFaceLandmarks().withFaceDescriptor();
+
+    if (!detections) { showToast('No face detected — adjust position', 'error'); return; }
+
+    capturedDescriptors.push(Array.from(detections.descriptor));
+    const thumb = canvas.toDataURL('image/jpeg', 0.6);
+    capturedPhotos.push(thumb);
+
+    const faces = document.getElementById('capturedFaces');
+    const idx = capturedDescriptors.length - 1;
+    const div = document.createElement('div');
+    div.className = 'face-thumb';
+    div.innerHTML = `<img src="${thumb}">
+      <div class="remove-face" onclick="removeFace(${idx})">✕</div>`;
+    faces.appendChild(div);
+
+    document.getElementById('regSubmitBtn').disabled = capturedDescriptors.length < 3;
+    showToast(`Captured ${capturedDescriptors.length}/3 faces`, capturedDescriptors.length >= 3 ? 'success' : 'info');
+  } catch(e) {
+    showToast('Detection error: ' + e.message, 'error');
+  }
+}
+
+function removeFace(idx) {
+  capturedDescriptors.splice(idx, 1);
+  capturedPhotos.splice(idx, 1);
+  const faces = document.getElementById('capturedFaces');
+  faces.innerHTML = '';
+  capturedPhotos.forEach((p, i) => {
+    const div = document.createElement('div');
+    div.className = 'face-thumb';
+    div.innerHTML = `<img src="${p}"><div class="remove-face" onclick="removeFace(${i})">✕</div>`;
+    faces.appendChild(div);
+  });
+  document.getElementById('regSubmitBtn').disabled = capturedDescriptors.length < 3;
+}
+
+async function registerMember() {
+  const name = document.getElementById('regName').value.trim();
+  const dept = document.getElementById('regDept').value;
+  if (!name) { showToast('Enter Member name', 'error'); return; }
+  if (capturedDescriptors.length < 3) { showToast('Capture at least 3 faces', 'error'); return; }
+
+  document.getElementById('regSubmitBtn').disabled = true;
+  document.getElementById('regSubmitBtn').textContent = '⏳ Registering…';
+
+  try {
+    const res = await gasCall('registerMember', {
+      name, department: dept,
+      descriptor: JSON.stringify(capturedDescriptors),
+      photo: capturedPhotos[0]
+    });
+
+    if (res.success) {
+      showToast(`${name} registered successfully!`, 'success');
+      // Reset form
+      document.getElementById('regName').value = '';
+      document.getElementById('capturedFaces').innerHTML = '';
+      capturedDescriptors = [];
+      capturedPhotos = [];
+      document.getElementById('regSubmitBtn').disabled = true;
+      await refreshLabeledDescriptors();
+    } else {
+      showToast('Registration failed: ' + res.error, 'error');
+    }
+  } catch(e) {
+    showToast('Error: ' + e.message, 'error');
+  }
+
+  document.getElementById('regSubmitBtn').disabled = false;
+  document.getElementById('regSubmitBtn').textContent = '✔ Register Member';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RECORDS
+// ═══════════════════════════════════════════════════════════
+async function loadRecords() {
+  const date = document.getElementById('filterDate').value;
+  const el = document.getElementById('recordsTable');
+  el.innerHTML = '<div class="empty-state" style="padding:40px"><div class="spinner" style="margin:0 auto 12px"></div><p>Loading…</p></div>';
+
+  try {
+    const res = await gasCall('getAttendanceRecords', date ? {date} : {});
+    if (!res.success) throw new Error(res.error);
+
+    if (!res.records.length) {
+      el.innerHTML = '<div class="empty-state" style="padding:60px 20px"><div class="icon">📋</div><p>No records found.</p></div>';
+      return;
+    }
+
+    const rows = res.records.map(r => `
+      <tr>
+        <td><strong style="font-family:'Syne',sans-serif;">${r.name}</strong></td>
+        <td>${r.department || '—'}</td>
+        <td>${r.date}</td>
+        <td>${r.timeIn}</td>
+        <td>${r.timeOut || '—'}</td>
+        <td><span class="badge ${r.status==='On Time'?'badge-green':r.status==='Late'?'badge-warn':'badge-gray'}">${r.status || '—'}</span></td>
+      </tr>`).join('');
+
+    el.innerHTML = `
+      <table>
+        <thead><tr>
+          <th>Name</th><th>Dept</th><th>Date</th><th>Time In</th><th>Time Out</th><th>Status</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  } catch(e) {
+    el.innerHTML = `<div class="empty-state" style="padding:40px;color:var(--danger);">Error: ${e.message}</div>`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MemberS
+// ═══════════════════════════════════════════════════════════
+async function loadMembers() {
+  const grid = document.getElementById('empGrid');
+  grid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted);"><div class="spinner" style="margin:0 auto 12px;"></div>Loading…</div>';
+
+  try {
+    const res = await gasCall('getMembers');
+    if (!res.success) throw new Error(res.error);
+    members = res.members;
+
+    if (!members.length) {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="icon">👥</div><p>No Members registered yet.</p></div>';
+      return;
+    }
+
+    grid.innerHTML = members.map(emp => `
+      <div class="emp-card">
+        <div class="emp-avatar">
+          ${emp.photo ? `<img src="${emp.photo}">` : '👤'}
+        </div>
+        <div class="emp-name">${emp.name}</div>
+        <div class="emp-dept">${emp.department || 'General'}</div>
+        <div style="font-size:.65rem;color:var(--muted);margin-bottom:12px;">${emp.id}</div>
+        <div class="emp-actions">
+          <button class="btn btn-danger" style="padding:6px 12px;font-size:.7rem;"
+            onclick="deleteMember('${emp.id}','${emp.name}')">🗑 Delete</button>
+        </div>
+      </div>`).join('');
+  } catch(e) {
+    grid.innerHTML = `<div class="empty-state" style="color:var(--danger);">Error: ${e.message}</div>`;
+  }
+}
+
+async function deleteMember(id, name) {
+  if (!confirm(`Delete ${name}? This cannot be undone.`)) return;
+  try {
+    const res = await gasCall('deleteMember', id);
+    if (res.success) {
+      showToast(`${name} deleted`, 'success');
+      loadMembers();
+      await refreshLabeledDescriptors();
+    } else {
+      showToast('Delete failed: ' + res.error, 'error');
+    }
+  } catch(e) {
+    showToast('Error: ' + e.message, 'error');
+  }
+}
+
+function openSheet() {
+  google.script.run.withSuccessHandler(url => window.open(url)).getSheetUrl();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════════
+function showToast(msg, type = 'info') {
+  const icons = { success:'✓', error:'✕', info:'ℹ' };
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<span>${icons[type]}</span><span>${msg}</span>`;
+  c.appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+(async () => {
+  // Set today's date as default filter
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('filterDate').value = today;
+
+  // Init sheets server-side
+  google.script.run.initSheets();
+
+  // Load models in background
+  loadModels();
+  loadStats();
+})();
+</script>
+</body>
+</html>
